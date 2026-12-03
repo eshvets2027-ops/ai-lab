@@ -1,0 +1,190 @@
+
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Детекція обʼєктів</title>
+
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 40rem;
+      margin: 3rem auto;
+      padding: 0 1rem;
+    }
+
+    form {
+      display: flex;
+      gap: .5rem;
+      align-items: center;
+      margin: 1.5rem 0;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: .5rem 1rem;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+
+    #result {
+      min-height: 3rem;
+      white-space: pre-wrap;
+    }
+
+    .error {
+      color: #b00020;
+    }
+
+    #preview {
+      max-width: 100%;
+      margin: 1rem 0;
+      border-radius: 8px;
+    }
+
+    .detection {
+      padding: .5rem;
+      margin: .5rem 0;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+    }
+
+    .info {
+      background: #f3f3f3;
+      padding: 1rem;
+      border-radius: 8px;
+      margin: 1rem 0;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Детекція обʼєктів</h1>
+
+  <form id="detect-form">
+    <input id="image" type="file" name="image" accept="image/*" required>
+    <button type="submit">Знайти обʼєкти</button>
+  </form>
+
+  <img id="preview" hidden alt="Завантажене зображення">
+
+  <div id="result"></div>
+
+  <script>
+    const form = document.getElementById('detect-form');
+    const result = document.getElementById('result');
+    const imageInput = document.getElementById('image');
+    const preview = document.getElementById('preview');
+
+    let imageUrl = null;
+
+    imageInput.addEventListener('change', function() {
+      const file = imageInput.files[0];
+
+      if (imageUrl) {
+        URL.revokeObjectURL(imageUrl);
+        imageUrl = null;
+      }
+
+      if (!file) {
+        preview.hidden = true;
+        return;
+      }
+
+      imageUrl = URL.createObjectURL(file);
+      preview.src = imageUrl;
+      preview.hidden = false;
+    });
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      const file = imageInput.files[0];
+
+      if (!file) return;
+
+      const data = new FormData();
+      data.append('image', file);
+
+      result.className = '';
+      result.textContent = 'Обробка зображення...';
+
+      try {
+        const response = await fetch('/api/detect', {
+          method: 'POST',
+          body: data
+        });
+
+        const payload = await response.json();
+
+        if (!response.ok) {
+          result.className = 'error';
+          result.textContent = 'Помилка: ' + payload.detail;
+          return;
+        }
+
+        result.replaceChildren();
+
+        const heading = document.createElement('h2');
+        heading.textContent = 'Результати розпізнавання';
+        result.appendChild(heading);
+
+        const info = document.createElement('div');
+        info.className = 'info';
+
+        info.textContent =
+          'Кількість обʼєктів: ' + payload.count +
+          '\nЧас виконання: ' + payload.inference_time_ms + ' мс' +
+          '\nПоріг упевненості: ' +
+          (payload.confidence_threshold * 100) + '%';
+
+        result.appendChild(info);
+
+        const title = document.createElement('h3');
+        title.textContent = 'Знайдені обʼєкти:';
+        result.appendChild(title);
+
+        if (payload.detections.length === 0) {
+          const message = document.createElement('p');
+          message.textContent = 'Обʼєктів не знайдено.';
+          result.appendChild(message);
+        }
+
+        payload.detections.forEach((item, index) => {
+          const block = document.createElement('div');
+          block.className = 'detection';
+
+          const name = document.createElement('p');
+          name.textContent =
+            (index + 1) + '. Клас: ' + item.class;
+
+          const confidence = document.createElement('p');
+          confidence.textContent =
+            'Упевненість: ' +
+            (item.confidence * 100).toFixed(1) + '%';
+
+          const box = document.createElement('p');
+          box.textContent =
+            'Координати рамки: ' +
+            'x1=' + item.box.x1 +
+            ', y1=' + item.box.y1 +
+            ', x2=' + item.box.x2 +
+            ', y2=' + item.box.y2;
+
+          block.appendChild(name);
+          block.appendChild(confidence);
+          block.appendChild(box);
+
+          result.appendChild(block);
+        });
+
+      } catch (error) {
+        result.className = 'error';
+        result.textContent =
+          'Не вдалося звернутися до сервера.';
+      }
+    });
+  </script>
+</body>
+</html>
